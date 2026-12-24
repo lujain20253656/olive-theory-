@@ -1,1 +1,315 @@
 {% extends 'base.html' %}{% block content %}<h1>Store admin</h1><h2>Products & stock</h2>{% for p in products %}<details class="panel"><summary>{{ p.name }} · {{ p.price_cents|money }} · {{ p.stock }} in stock</summary>{% include '_product_form.html' %}<form method="post"><input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="id" value="{{ p.id }}"><button name="action" value="delete">Delete product</button></form></details>{% endfor %}<details class="panel"><summary>Add a product</summary>{% set p = none %}{% include '_product_form.html' %}</details><h2>All orders</h2>{% include '_orders.html' %}{% endblock %}
+"""
+Olive Theory - Cart, Checkout and Admin (text-based Python program)
+
+Runs anywhere Python 3 is installed, including online editors such as Programiz.
+No external packages or installs required.
+
+Run:  python olive_theory_cart_checkout_admin.py
+
+Demo payments only. Never enter a real card number.
+"""
+
+# --------------------------------------------------------------------------
+# CATALOGUE
+# --------------------------------------------------------------------------
+
+PRODUCTS = [
+    {"id": 1, "name": "The Little Prince", "type": "book", "category": "Children's Books", "price": 9.99, "stock": 25, "description": "A timeless journey through the universe."},
+    {"id": 2, "name": "Harry Potter and the Philosopher's Stone", "type": "book", "category": "Fiction", "price": 14.50, "stock": 18, "description": "The first adventure of the boy who lived."},
+    {"id": 3, "name": "Charlotte's Web", "type": "book", "category": "Children's Books", "price": 8.75, "stock": 12, "description": "A classic story about friendship on the farm."},
+    {"id": 4, "name": "A Brief History of Time", "type": "book", "category": "Science", "price": 16.00, "stock": 10, "description": "Explore the cosmos with Stephen Hawking."},
+    {"id": 5, "name": "The Hobbit", "type": "book", "category": "Fiction", "price": 12.99, "stock": 0, "description": "Bilbo Baggins' unexpected journey."},
+    {"id": 6, "name": "Where the Wild Things Are", "type": "book", "category": "Children's Books", "price": 7.50, "stock": 30, "description": "A beloved illustrated adventure."},
+    {"id": 7, "name": "Cosmos", "type": "book", "category": "Science", "price": 15.25, "stock": 6, "description": "Carl Sagan's journey through space and time."},
+    {"id": 8, "name": "Classic Teddy Bear", "type": "toy", "category": "Plush", "price": 19.99, "stock": 15, "description": "A soft, huggable teddy bear."},
+    {"id": 9, "name": "Wooden Building Blocks (50 pcs)", "type": "toy", "category": "Building", "price": 24.00, "stock": 20, "description": "Bright wooden blocks for little builders."},
+    {"id": 10, "name": "Rubik's Cube 3x3", "type": "toy", "category": "Puzzles & Games", "price": 11.50, "stock": 40, "description": "The classic colour-matching puzzle."},
+    {"id": 11, "name": "Jigsaw Puzzle 1000 pcs", "type": "toy", "category": "Puzzles & Games", "price": 17.99, "stock": 3, "description": "A relaxing landscape puzzle."},
+    {"id": 12, "name": "Toy Race Car", "type": "toy", "category": "Building", "price": 9.25, "stock": 0, "description": "Die-cast metal car with rolling wheels."},
+    {"id": 13, "name": "Plush Bunny", "type": "toy", "category": "Plush", "price": 13.75, "stock": 22, "description": "A floppy-eared washable bunny."},
+]
+
+VALID_STATUSES = ["Confirmed", "Packed", "Shipped", "Delivered"]
+
+cart = {}     # product_id -> quantity
+orders = []   # list of order dictionaries
+
+
+def money(amount):
+    return f"${amount:.2f}"
+
+
+def find_product(product_id):
+    for product in PRODUCTS:
+        if product["id"] == product_id:
+            return product
+    return None
+
+
+def ask_int(prompt):
+    while True:
+        value = input(prompt).strip()
+        if value.isdigit():
+            return int(value)
+        print("Please enter a whole number.")
+
+
+def show_products(items, title="Catalog"):
+    print(f"\n=== {title} ===")
+    if not items:
+        print("No products found.")
+        return
+    for p in items:
+        stock_text = f"{p['stock']} in stock" if p["stock"] > 0 else "Out of stock"
+        print(f"[{p['id']:>2}] {p['name']} ({p['category']}, {p['type'].title()}) - {money(p['price'])} | {stock_text}")
+        print(f"     {p['description']}")
+
+
+def browse_by_type():
+    choice = input("\nShow (1) Books or (2) Toys? ").strip()
+    if choice == "1":
+        show_products([p for p in PRODUCTS if p["type"] == "book"], "Books")
+    elif choice == "2":
+        show_products([p for p in PRODUCTS if p["type"] == "toy"], "Toys")
+    else:
+        print("Invalid choice.")
+
+
+def search_products():
+    keyword = input("\nEnter search keyword: ").strip().lower()
+    if not keyword:
+        print("Please enter a word to search for.")
+        return
+    matches = [
+        p for p in PRODUCTS
+        if keyword in p["name"].lower()
+        or keyword in p["category"].lower()
+        or keyword in p["description"].lower()
+    ]
+    show_products(matches, f"Search results for '{keyword}'")
+
+
+# --------------------------------------------------------------------------
+# CART
+# --------------------------------------------------------------------------
+
+def add_to_cart():
+    show_products(PRODUCTS, "Available Products")
+    product_id = ask_int("\nEnter product ID to add: ")
+    product = find_product(product_id)
+    if not product:
+        print("Product not found.")
+        return
+    if product["stock"] <= 0:
+        print(f"Sorry, '{product['name']}' is out of stock.")
+        return
+
+    qty = ask_int("Enter quantity: ")
+    if qty <= 0:
+        print("Quantity must be at least 1.")
+        return
+
+    already_in_cart = cart.get(product_id, 0)
+    if already_in_cart + qty > product["stock"]:
+        print(f"Only {product['stock'] - already_in_cart} more available for '{product['name']}'.")
+        return
+
+    cart[product_id] = already_in_cart + qty
+    print(f"Added {qty} x {product['name']} to your cart.")
+
+
+def calculate_cart_total():
+    total = 0.0
+    for product_id, qty in cart.items():
+        product = find_product(product_id)
+        if product:
+            total += product["price"] * qty
+    return total
+
+
+def view_cart():
+    print("\n=== Your Cart ===")
+    if not cart:
+        print("Your cart is empty.")
+        return
+    for product_id, qty in cart.items():
+        product = find_product(product_id)
+        if product:
+            print(f"- {product['name']} x {qty} = {money(product['price'] * qty)}")
+    print(f"Total: {money(calculate_cart_total())}")
+
+    choice = input("\n(1) Remove an item  (2) Clear cart  (0) Back: ").strip()
+    if choice == "1":
+        product_id = ask_int("Enter product ID to remove: ")
+        if product_id in cart:
+            del cart[product_id]
+            print("Item removed.")
+        else:
+            print("That item is not in your cart.")
+    elif choice == "2":
+        cart.clear()
+        print("Cart cleared.")
+
+
+# --------------------------------------------------------------------------
+# CHECKOUT
+# --------------------------------------------------------------------------
+
+def checkout():
+    if not cart:
+        print("\nYour cart is empty. Add items before checking out.")
+        return
+
+    print("\n=== Checkout ===")
+    for product_id, qty in cart.items():
+        product = find_product(product_id)
+        if not product or qty > product["stock"]:
+            name = product["name"] if product else f"ID {product_id}"
+            print(f"Checkout stopped: not enough stock for '{name}'.")
+            return
+        print(f"- {product['name']} x {qty} = {money(product['price'] * qty)}")
+
+    total = calculate_cart_total()
+    print(f"Order Total: {money(total)}")
+
+    customer_name = input("Your name: ").strip()
+    if not customer_name:
+        print("Checkout cancelled: name is required.")
+        return
+
+    address = input("Delivery address: ").strip()
+    if not address:
+        print("Checkout cancelled: address is required.")
+        return
+
+    print("\nDemo Payment: (1) Approve payment  (2) Decline payment")
+    payment = input("Choose 1 or 2: ").strip()
+    if payment != "1":
+        print("Payment declined. No stock was changed and your cart is still saved.")
+        return
+
+    items_snapshot = []
+    for product_id, qty in cart.items():
+        product = find_product(product_id)
+        product["stock"] -= qty
+        items_snapshot.append({
+            "name": product["name"],
+            "quantity": qty,
+            "price": product["price"],
+        })
+
+    order = {
+        "id": len(orders) + 1,
+        "customer": customer_name,
+        "address": address,
+        "items": items_snapshot,
+        "total": total,
+        "status": "Confirmed",
+    }
+    orders.append(order)
+    cart.clear()
+    print(f"\nOrder #{order['id']} placed! Total charged: {money(total)} (demo).")
+
+
+def view_orders():
+    print("\n=== Order History ===")
+    if not orders:
+        print("No orders yet.")
+        return
+    for order in orders:
+        print(f"\nOrder #{order['id']} | {order['customer']} | Status: {order['status']} | Total: {money(order['total'])}")
+        print(f"Address: {order['address']}")
+        for item in order["items"]:
+            print(f"  - {item['name']} x {item['quantity']} ({money(item['price'])} each)")
+
+
+# --------------------------------------------------------------------------
+# ADMIN
+# --------------------------------------------------------------------------
+
+def admin_menu():
+    while True:
+        print("\n=== Admin Menu ===")
+        print("1. Update product stock")
+        print("2. Update order status")
+        print("0. Back to main menu")
+        choice = input("Choose an option: ").strip()
+
+        if choice == "1":
+            show_products(PRODUCTS, "All Products")
+            product_id = ask_int("Enter product ID: ")
+            product = find_product(product_id)
+            if not product:
+                print("Product not found.")
+                continue
+            new_stock = ask_int(f"New stock for '{product['name']}' (current {product['stock']}): ")
+            product["stock"] = new_stock
+            print("Stock updated.")
+        elif choice == "2":
+            if not orders:
+                print("No orders to update.")
+                continue
+            view_orders()
+            order_id = ask_int("Enter order ID: ")
+            order = next((o for o in orders if o["id"] == order_id), None)
+            if not order:
+                print("Order not found.")
+                continue
+            print("Statuses:", ", ".join(VALID_STATUSES))
+            new_status = input("Enter new status: ").strip().title()
+            if new_status not in VALID_STATUSES:
+                print("Invalid status.")
+                continue
+            order["status"] = new_status
+            print(f"Order #{order['id']} updated to {new_status}.")
+        elif choice == "0":
+            return
+        else:
+            print("Invalid option.")
+
+
+# --------------------------------------------------------------------------
+# MAIN MENU
+# --------------------------------------------------------------------------
+
+def main():
+    print("Welcome to Olive Theory - Books & Toys Shop")
+    while True:
+        print("\n--- Main Menu ---")
+        print("1. Browse all products")
+        print("2. Browse books or toys")
+        print("3. Search products")
+        print("4. Add item to cart")
+        print("5. View / edit cart")
+        print("6. Checkout")
+        print("7. View order history")
+        print("8. Admin menu")
+        print("0. Exit")
+
+        choice = input("Choose an option: ").strip()
+        if choice == "1":
+            show_products(PRODUCTS, "All Products")
+        elif choice == "2":
+            browse_by_type()
+        elif choice == "3":
+            search_products()
+        elif choice == "4":
+            add_to_cart()
+        elif choice == "5":
+            view_cart()
+        elif choice == "6":
+            checkout()
+        elif choice == "7":
+            view_orders()
+        elif choice == "8":
+            admin_menu()
+        elif choice == "0":
+            print("Thank you for visiting Olive Theory. Goodbye!")
+            break
+        else:
+            print("Invalid option. Please choose 0-8.")
+
+
+if __name__ == "__main__":
+    main()
